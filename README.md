@@ -1,109 +1,125 @@
-# g1-mission-runtime
+<div align="center">
 
-Evidence-native mission runtime for the Unitree G1 in MuJoCo: a reviewed mission plan becomes a validated Task Graph, the Task Graph drives deterministic skill dispatch, every outcome is strictly evaluated, and every decision lands in an append-only evidence ledger.
+# G1Runtime
 
-**In agent terms**, this repository is the *execution layer* of an embodied agent: task planning is a gated interface (proposals must pass a deterministic validator before they reach the runtime), skills are dispatched through a closed registry with strict contracts, failure semantics are explicit (`STOP_DEPENDENTS` blocks the graph, not the robot), and memory over past missions is derivable from immutable evidence rather than a mutable chat log. It does not contain an LLM loop; it is the layer an LLM loop would drive. The system is **not production-ready** and not certified for robot safety.
+**Evidence-Native Adaptive Embodied Runtime**
 
-## Architecture
+One Mission. Adaptive Execution. Verifiable Evidence.
+
+[简体中文](README.zh-CN.md) · [Quickstart](#quickstart) · [Evidence](#latest-bounded-qualification) · [Documentation](docs/README.md)
+
+</div>
+
+---
+
+## 🎯 Research
+
+G1Runtime studies how an embodied agent can compose existing skills into missions, detect strict failure, stop dependent tasks, and authorize bounded continuation using inspectable evidence. Unitree G1 in MuJoCo is the research testbed.
+
+It is the **execution layer** an external planner could drive, not an implemented online LLM loop, multi-agent runtime or hardware safety system. The learned locomotion policy is official and pretrained; no new PPO training is claimed.
+
+<a id="architecture"></a>
+## 🧠 Architecture
 
 ```text
-Reviewed Mission IR ──▶ MissionValidator (static legality, schema sanity)
-        │                        │ reject ⇒ REJECTED, zero physics
-        ▼                        ▼
-   CapabilityGrounder (capability map + risk map + boundary evidence)
-        │
-        ▼
-   TaskGraph ──▶ MissionExecutor ──▶ SkillRouter (closed registry) ──▶ skills
-        │                │                                   │
-        │                │ strict outcome evaluation          ▼
-        │                │ CONTINUE / STOP_DEPENDENTS     MuJoCo state
-        │                ▼
-        └──▶ event ledger (mission/task-graph/skill/outcome events)
-                 │
-                 ▼
-        Research Console: read-only, integrity-checked, source-bound replay
+Reviewed Mission IR
+        ↓
+Validator → CapabilityGrounder → Task Graph
+        ↓
+MissionExecutor → closed SkillRouter → Stand / Walk / Turn / Stop
+        ↓                                      ↓
+Strict outcome evaluation ← MuJoCo state / pretrained policy
+        ├─ CONTINUE
+        └─ STOP_DEPENDENTS → opt-in physical Halt → assessment
+                                      └─ eligible + TEST_ONLY grant → new mission
+        ↓
+Append-only event ledger → evidence / read-only Research Console
 ```
 
-## Quickstart (no physics, no assets, no API keys)
+Graph blocking does not stop robot motion. Halt is a separate opted-in experimental path, and an eligible post-Halt state does not itself authorize dispatch. The original failed mission remains failed even if a distinct new mission succeeds.
 
-The mock demo runs three missions against a scripted session — a success flow, a skill failure with dependent blocking, and a strict task-envelope violation — writing evidence bundles you can inspect. It needs only the repository checkout (including `experiments/baselines/`) and the light dependencies:
+[Source map](src/g1swarm/README.md) · [Mission contracts](src/g1swarm/mission/README.md) · [Research protocol](docs/experiment-protocol.md)
+
+<a id="quickstart"></a>
+## 🚀 Quickstart
+
+The mock demo uses a scripted session, with no physics, model assets or API keys. It demonstrates success, skill failure with dependent blocking, and a strict envelope violation.
 
 ```bash
-pip install numpy pyyaml lark
+git clone https://github.com/Anhao1314/G1Runtime.git
+cd G1Runtime
+python -m pip install numpy pyyaml lark
 python demos/mock_mission.py
 ```
 
-Read-only checks of the integration (same scope as CI):
+Focused no-physics checks (Node.js for the Console test):
 
 ```bash
-pip install pytest
-python -m pytest tests/test_m2_physical_halt_runtime.py tests/test_mission_runtime.py \
-  -q -k "not live_session_runs_a_stop_mission and not live_session_runs_a_grounded_walk"
+python -m pip install pytest
+python -m pytest tests/test_m2_physical_halt_runtime.py tests/test_mission_runtime.py -q -k "not live_session_runs_a_stop_mission and not live_session_runs_a_grounded_walk"
 node --test console/web/data.test.js
 ```
 
-The Research Console replays committed source-bound G1 states and decisions; it never steps the simulator or reruns an experiment (Windows, from the repository root):
+The Research Console serves retained, source-bound replay, not live physics:
 
 ```powershell
 py -3.11 console/server.py --data experiments/research_console/m2_post_failure_halt_001 --port 8765
 ```
 
-Open `http://127.0.0.1:8765/`. The [Console guide](console/README.md) describes evidence inspection and older mechanism replays.
+Open [localhost:8765](http://127.0.0.1:8765/). See [Console guide](console/README.md). For physical reproduction use the separate [environment guide](docs/ENVIRONMENT.md).
 
-## What runs today
+<a id="what-runs-today"></a>
+<a id="latest-bounded-qualification"></a>
+## 🔬 Evidence & evaluation
 
-| Capability | Verified scope | Boundary |
+Historical retained simulation results, not a new run. Publication and Research Ops selection are separate.
+
+| Study | Recorded result | Boundary |
 | --- | --- | --- |
-| G1 skills and walking correction | Official pretrained locomotion policy with deterministic Stand, Walk, Turn and Stop skills; Phase 1.3 heading/lateral correction passed its frozen nominal and two disturbance points. | Simulation and tested envelopes only; no new policy training or general reliability claim. |
-| Structured mission execution | Phase 2.0 validated 20/20 frozen Oracle Mission IR missions and rejected 15 negative missions before simulation. | Oracle IR is reviewed structured input, not unrestricted language. |
-| M2.0 strict feedback loop | A real strict failure in a 6 m open-loop Walk changed execution from static dispatch of three skills to one failed Walk and two blocked dependents; the normal mission stayed 3/3. | The failed case uses an explicit HIGH-risk, TEST_ONLY override. `STOP_DEPENDENTS` blocks the graph, not robot motion. |
-| M2.1 physical handling | An opt-in physical-halt path ran StopSkill after the M2.0 block in one frozen failure state: speed 0.451 → 0.056 m/s in 1.342 s, 0.185 m additional displacement, original strict failure stayed failed. | One previously seen failure state at seed 0; configuration opt-in is not authenticated Human Principal Authority, and this is not a hardware emergency stop. |
+| Phase 2.0 | 20/20 reviewed Oracle IR missions; 15 negative missions rejected before physics | Structured input only |
+| [M2.0](experiments/m2/closed_loop_mission_001/report.md) | Strict Walk failure blocks two dependents; normal control 3/3 | Graph blocking, not physical Halt |
+| [M2.1](experiments/m2/post_failure_halt_integration_001/report.md) | Speed 0.451 → 0.056 m/s in 1.342 s | One seen seed-0 failure state |
+| [M2.2](experiments/m2/adaptive_mission_lifecycle_001/report.md) · [M2.3b](experiments/m2/trusted_handoff_qualification_001/report.md) | Distinct new mission 3/3 after eligible Halt and matching TEST_ONLY grant | Trusted serial in-process authority; denial controls execute zero additional physics |
+| [M2.4](ops/decisions/m24-main-publication.json) | INCONCLUSIVE; seven fixed seed-0 cells, integrity PASS | Push arms never entered the failure/Halt path |
+| [M2.5A](experiments/m2/post_halt_hold_publication_001/report.md) | Accepted-main bounded PASS; two seen failure/Halt states + one normal Stop control, 2 s Hold each | One attempt per cell; no generalization |
+| [ROS R0/R1](ops/decisions/ros-observation-main-publication.json) | Accepted bounded offline replay with real ROS 2 processes in CI | Not live ROS streaming or hardware control |
 
-The M2.0 [execution report](experiments/m2/closed_loop_mission_001/report.md) and M2.1 [physical-halt report](experiments/m2/post_failure_halt_integration_001/report.md) link to their frozen protocols, raw traces, receipts and audits.
+M2.5A max 1 s rolling means: **0.09960 / 0.09944 / 0.07835 m/s**; all 3,000 evaluated windows met the 0.1 m/s criterion. Instantaneous peaks exceeded 0.1 m/s. Bounded Hold is not immobility, a hardware emergency stop or a generalized safety guarantee.
 
-## Latest bounded qualification
+The [current status](docs/CURRENT_STATUS.md) distinguishes these publications from the still-selected M2.3b baseline. [Research record](docs/EVIDENCE_INDEX.md).
 
-M2.3b retains **`PASS_BOUNDED_REAL_MUJOCO_TRUSTED_HANDOFF`**: in one previously seen seed-0 MuJoCo state, a correct TEST_ONLY grant executes a distinct Walk4 → Turn45 → Stop mission (3/3, strict and physical PASS); five invalid controls and accepted-grant replay dispatch zero additional physics. The original task remains FAILED, the complete signed and executed plans match, and no simulator reset occurs after initialization. See the [qualification report](experiments/m2/trusted_handoff_qualification_001/report.md) and [final release gate](experiments/m2/trusted_handoff_qualification_001/release_gate/review.md). PR #7 was merged by merge commit `884edde` and passed independent main acceptance; the [publication decision](ops/decisions/m23b-main-publication.json) records this accepted-main baseline.
+<a id="current-gates"></a>
+## 🛡️ Boundaries
 
-The grant is validated only through a trusted, serial, in-process TEST_ONLY entry with a simulated principal. It does not establish production Human Principal Authority, concurrent atomic consume-and-dispatch, durable replay protection, or hardware safety. [M2.4 cross-state design](experiments/m2/cross_state_reliability_design_001/design.md) is a separate pending proposal with no new physics result.
+- Jev offline risk role: not supported (7 false-safe decisions among 11 strict violations); no online authority.
+- Language Runtime / D011 remains blocked; Oracle IR and offline compiler experiments are not live natural-language dispatch.
+- Residual recovery vocabulary not ready; multi-swarm runtime, production principal authority, concurrent durable replay protection and hardware operation not established.
+- M2.4 remains INCONCLUSIVE; M2.5A does not supersede it or authorize new acquisition.
 
-## Current gates
+[Roadmap (direction, not current status)](docs/roadmap.md) · [Negative results](docs/lab-notebook/negative-results.md) · [Integrity incidents](docs/lab-notebook/integrity-incidents.md)
 
-- **Jev decision layer:** offline risk role was `JEV_RISK_ROLE_NOT_SUPPORTED` (7 false-safe decisions among 11 strict violations); no online selection, intervention or actuation authority.
-- **Language Runtime / D011:** `BLOCKED`; language/compiler results do not authorize natural-language dispatch into this runtime.
-- **Recovery and multi-agent execution:** recovery vocabulary `RECOVERY_VOCABULARY_NOT_READY`; no verified recovery or swarm runtime in the current path.
-- **Safety:** task refusal, physical halt request, successful termination and failed termination are distinct states; a successful simulation stop is not physical robot safety.
+<a id="repository-map"></a>
+## 📂 Repository
 
-Direction, rationale and the frozen evidence behind each gate: [docs/roadmap.md](docs/roadmap.md). The broader record lives in [research decisions](docs/research-decisions.md), [negative results](docs/lab-notebook/negative-results.md) and [integrity incidents](docs/lab-notebook/integrity-incidents.md); experiment artifacts remain authoritative for measured claims.
-
-## Evidence rule
-
-**protocol → source and asset hashes → execution → raw state/events → measured outcome → audit → claim.** Keep failed runs and provider/infrastructure failures distinct. Do not overwrite frozen evidence to improve a verdict.
-
-## Repository map
-
-| Path | Role |
+| Path | Responsibility |
 | --- | --- |
-| `src/g1swarm/mission/` | Mission IR, grounding, Task Graph, deterministic feedback executor, trusted handoff, live session |
-| `src/g1swarm/skills/`, `control/`, `simulation/` | G1 skills, official-policy controller port, MuJoCo adapter |
-| `experiments/` | Frozen protocols, raw evidence, receipts, audits, reports and Console replay artifacts |
-| `console/` | Read-only integrity-checked evidence server and synchronized robot/trajectory UI |
-| `demos/mock_mission.py` | Scripted-session demo of the three core execution stories (no physics required) |
-| `scripts/research_ops.py`, `ops/` | Research context, workflow telemetry and reviewed selection |
-| `docs/lab-notebook/` | Historical research narrative, negative results and integrity record |
+| [src/g1swarm](src/g1swarm/README.md) | Mission execution, skill/control/simulation, research mechanisms |
+| [configs](configs/README.md) | Robot, skill, task, mission and experiment configuration |
+| [experiments](docs/EVIDENCE_INDEX.md) · [reports](reports/README.md) | Frozen protocols, traces, receipts, negative results and independent audits |
+| [console](console/README.md) · [demos](demos/README.md) | Read-only replay and scripted example |
+| [ops](ops/README.md) · [scripts](scripts/README.md) | Research selection, publication and reproducible entry points |
+| [tests](docs/VERIFICATION.md) · [docs](docs/README.md) | Verification, research notes and documentation |
 
-## Development environment
+Repository display name changed; distribution name `g1-mission-runtime` and import package `g1swarm` remain unchanged. Historical links and evidence hashes are retained.
 
-The original G1 physics studies use native Windows, Python 3.11, pinned Unitree assets and the repository-local virtual environment. Check the frozen protocol and asset hashes before any new experiment.
+<a id="evidence-rule"></a>
+## 🧭 Research discipline
 
-```powershell
-py -3.11 -m venv .venv
-.\scripts\enter.ps1
-pip install -e ".[dev]"
-pip install torch --index-url https://download.pytorch.org/whl/cu130
-.\scripts\fetch_g1_models.ps1
-```
+Protocol → source and asset hashes → execution → raw evidence → measured outcome → audit → claim.
 
-The official pretrained `motion.pt` and G1 model assets are fetched into ignored `third_party/`; they are not committed. Use the [Phase 1 compatibility notes](experiments/baselines/g1_compat_spike/README.md) and the frozen experiment protocols before attempting a physics reproduction. The [Research Ops guide](.agents/skills/g1-research-ops/SKILL.md) describes the claim and closeout workflow used to develop this repository.
+Keep failed runs, technical failures, and missing coverage distinct. No new physics, training, provider calls or experiment selection is authorized by documentation changes.
 
-Apache-2.0; see [LICENSE](LICENSE).
+<a id="development-environment"></a>
+[Environment](docs/ENVIRONMENT.md) · [Agent execution contract](AGENTS.md) · [CI](https://github.com/Anhao1314/G1Runtime/actions) · [Apache-2.0](LICENSE)
+
+**Reason broadly. Act narrowly. Verify proportionally. Stop decisively.**

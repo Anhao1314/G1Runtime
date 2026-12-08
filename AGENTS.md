@@ -1,4 +1,4 @@
-# Agent Execution Contract
+# Agent Execution Contract — G1Runtime
 
 **Reason broadly, act narrowly, verify proportionally, stop decisively.**
 
@@ -62,3 +62,7 @@ Once the authorized deliverable and required evidence are complete, stop. Do not
 Current retained state is generated/validated by `research_ops.py context` from
 the source pointers in `ops/state.json`. Phase 3A.5 remains paused. Only an explicit
 subsequent task may reopen a scientific boundary; Research Ops does not authorize it.
+
+## Repository identity and publication navigation
+
+The public repository is G1Runtime. Historical package names and evidence paths remain stable. Read [current publication status](docs/CURRENT_STATUS.md) and [evidence index](docs/EVIDENCE_INDEX.md) alongside Research Ops: its selected baseline is intentionally distinct from later accepted-main publications. This documentation refresh does not change selection or authorize acquisition.
